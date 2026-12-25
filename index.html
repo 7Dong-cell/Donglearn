@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知识卡片生成器 · 本地离线版</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --panel:#fff; --ink:#1d2129; --sub:#6b7280;
+    --line:#e5e7eb; --brand:#2563eb; --brand-soft:#eff4ff; --warn:#b45309;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  header{padding:18px 22px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  h1{margin:0 0 4px;font-size:18px;letter-spacing:.2px}
+  .sub{color:var(--sub);font-size:13px}
+  main{display:grid;grid-template-columns:minmax(320px,1fr) minmax(360px,1.15fr);
+       gap:16px;padding:16px 22px 40px;align-items:start}
+  @media (max-width:860px){main{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  textarea{width:100%;height:340px;resize:vertical;padding:12px;border:1px solid var(--line);
+           border-radius:8px;font:14px/1.7 inherit;color:var(--ink);background:#fcfcfd}
+  textarea:focus{outline:2px solid var(--brand-soft);border-color:var(--brand)}
+  button{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;
+         padding:7px 13px;font:14px inherit;cursor:pointer}
+  button:hover{border-color:#c9ced6}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  button.primary:hover{background:#1d4fd7}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  label.file{display:inline-block;border:1px dashed #c9ced6;border-radius:8px;padding:6px 12px;
+             color:var(--sub);font-size:13px;cursor:pointer}
+  label.file:hover{border-color:var(--brand);color:var(--brand)}
+  input[type=file]{display:none}
+  .meta{color:var(--sub);font-size:12.5px;margin-top:10px}
+  .warn{color:var(--warn)}
+  #out{min-height:200px}
+  .card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 12px;background:#fff}
+  .card h3{margin:0 0 8px;font-size:15px}
+  .card h3 span{color:var(--sub);font-weight:400;font-size:12.5px;margin-right:6px}
+  .card dl{margin:0;display:grid;grid-template-columns:64px 1fr;gap:4px 10px;font-size:14px}
+  .card dt{color:var(--sub);font-size:12.5px;padding-top:2px}
+  .card dd{margin:0}
+  .empty{color:var(--sub);font-size:14px;padding:26px 4px;text-align:center}
+  .foot{color:var(--sub);font-size:12px;margin-top:14px}
+  .count{font-size:13px;color:var(--sub)}
+</style>
+</head>
+<body>
+<header>
+  <h1>知识卡片生成器</h1>
+  <div class="sub">纯本地运行，不联网、不上传。基于规则从原文中抽取要点，只重组原文句子，不新增原文没有的信息。</div>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="row" style="margin-bottom:10px">
+      <label class="file">选择 .md / .txt 文件<input type="file" id="file" accept=".md,.markdown,.txt,text/plain"></label>
+      <button id="clear">清空</button>
+      <span class="count" id="src"></span>
+    </div>
+    <textarea id="input" placeholder="在这里粘贴文章，或点上方按钮选择本地 .md / .txt 文件。&#10;&#10;建议：保留原文的小标题（# 开头），程序会把每个小节当成一个知识单元，卡片标题更准确。"></textarea>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="run">生成卡片</button>
+      <label class="count">卡片数
+        <select id="num">
+          <option>5</option><option selected>6</option><option>7</option><option>8</option>
+        </select>
+      </label>
+      <button id="copy" disabled>复制 Markdown</button>
+      <button id="save" disabled>下载 .md</button>
+    </div>
+    <div class="meta" id="meta"></div>
+  </section>
+
+  <section class="panel">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <strong style="font-size:14px">生成结果</strong>
+      <span class="count" id="stat"></span>
+    </div>
+    <div id="out"><div class="empty">左边粘贴文章后点「生成卡片」</div></div>
+    <div class="foot">规则说明：按标题/段落切分 → 句子打分（定义、因果、步骤、条件、数据加权；提问与元信息减权）→ 相似句去重 → 按得分取前 N 条。数量服从原文，可提炼的要点不足时不会凑数。</div>
+  </section>
+</main>
+
+<script>
+// ==== core begin ====
+var META_RE = /(本文|本篇|作者|下面|接下来|我们来看|如上所述|总而言之|这一节|这篇文章|本教程)/;
+var STOP = { '这个':1,'一个':1,'可以':1,'我们':1,'他们':1,'因为':1,'所以':1,'如果':1,'就是':1,'没有':1,'不是':1,'什么':1,'这样':1,'那些':1,'这些':1 };
+
+function normalizeText(t){
+  return String(t||'').replace(/\r\n?/g,'\n').replace(/\u3000/g,' ').replace(/[ \t]+$/gm,'').trim();
+}
+
+/* 解析为 section 列表：{heading, level, paras[]}，按 Markdown 标题切分 */
+function parseSections(text){
+  var lines = normalizeText(text).split('\n');
+  var sections = [], cur = { heading:'', level:0, paras:[], buf:[] };
+  function flushPara(){
+    var p = cur.buf.join(' ').replace(/\s+/g,' ').trim();
+    if(p) cur.paras.push(p);
+    cur.buf = [];
+  }
+  function flushSection(){
+    flushPara();
+    if(cur.heading || cur.paras.length) sections.push(cur);
+  }
+  for(var i=0;i<lines.length;i++){
+    var line = lines[i].trim();
+    var h = line.match(/^(#{1,6})\s+(.*)$/);
+    if(h){ flushSection(); cur = { heading:h[2].trim(), level:h[1].length, paras:[], buf:[] }; continue; }
+    if(line === ''){ flushPara(); continue; }
+    if(/^!\[.*\]\(.*\)\s*$/.test(line)) continue;                 // 图片
+    if(/^```/.test(line)) continue;                                // 代码围栏标记
+    if(/^[-*+]\s+/.test(line) || /^\d+[.)、]\s*/.test(line)){      // 列表项各自成段
+      flushPara();
+      cur.buf.push(line.replace(/^([-*+]|\d+[.)、])\s*/,''));
+      flushPara();
+      continue;
+    }
+    cur.buf.push(line);
+  }
+  flushSection();
+  return sections;
+}
+
+function splitSentences(p){
+  var parts = p.split(/(?<=[。！？!?；;])/).map(function(s){ return s.trim(); }).filter(Boolean);
+  return parts.length ? parts : [p];
+}
+
+function scoreSentence(s){
+  var sc = 0;
+  if(/(是指|指的是|定义为|称为|叫做|意味着|是一种|即为)/.test(s)) sc += 3;
+  if(/(因为|由于|所以|因此|导致|从而|结果是)/.test(s)) sc += 2;
+  if(/(首先|其次|然后|最后|步骤|第一步|第二步|流程|顺序)/.test(s)) sc += 2;
+  if(/(如果|当|仅当|需要|必须|前提|条件|否则|除非)/.test(s)) sc += 1.5;
+  if(/\d/.test(s)) sc += 1.2;
+  if(s.length >= 20 && s.length <= 80) sc += 1;
+  else if(s.length > 120) sc -= 1;
+  if(/[？?]\s*$/.test(s)) sc -= 2.5;
+  if(META_RE.test(s)) sc -= 2.5;
+  if(/^(总之|综上|由此可见)/.test(s)) sc -= 1.2;
+  return sc;
+}
+
+function bigrams(s){
+  var t = s.replace(/[\s，。、；：""''（）()《》·—\-,.!?]/g,'');
+  var set = {};
+  for(var i=0;i<t.length-1;i++) set[t.slice(i,i+2)] = 1;
+  return set;
+}
+function similar(a,b){
+  var A = bigrams(a), B = bigrams(b), ka = Object.keys(A), kb = Object.keys(B);
+  if(!ka.length || !kb.length) return 0;
+  var inter = 0;
+  ka.forEach(function(k){ if(B[k]) inter++; });
+  var uni = ka.length + kb.length - inter;
+  return uni ? inter/uni : 0;
+}
+
+function cleanLead(s){
+  return s.replace(/^(因此|所以|由此|从而|那么|也就是说)[，,]?/,'').trim();
+}
+
+function makeTitle(sentence, heading, used){
+  var s = cleanLead(sentence.replace(/[。！？!?；;].*$/,'').trim());
+  var m = s.match(/^(.{2,22}?)(是指|指的是|定义为|称为|是一种|即为)/);
+  var t = m ? m[1] : s.split(/[，,：:；;（(]/)[0];
+  t = t.replace(/^(所谓|其实|注意|另外|此外)[，,]?/,'').trim();
+  if(t.length > 20){
+    var cut = t.slice(0,18).replace(/[\s]*[A-Za-z]{1,3}$/,'').trim();
+    t = cut + '…';
+  }
+  if(t.length >= 4 && !used[t]) return t;
+  if(heading && heading.length <= 24 && !used[heading]) return heading;
+  return t || heading || '要点';
+}
+
+function pickQuiz(sentence){
+  var s = sentence.replace(/[。！？!?；;]$/,'').trim();
+  var m = s.match(/^(.{2,18}?)(是指|指的是|定义为|称为|是一种)/);
+  if(m){
+    var term = m[1].replace(/^(所谓|其实|注意)/,'').trim();
+    if(term.length >= 2) return '不看卡片，用自己的话说清“' + term + '”是什么。';
+  }
+  var num = s.match(/\d+(?:\.\d+)?\s?(?:[A-Za-z%]{0,4}|[\u4e00-\u9fa5]{0,3})/);
+  if(num) return '这条要点里出现的“' + num[0].trim() + '”对应的是什么？为什么是这个值？';
+  return '合上卡片，用自己的话复述这条要点，并说明它成立的前提。';
+}
+
+function pickExample(paragraph){
+  var ss = splitSentences(paragraph);
+  for(var i=0;i<ss.length;i++){
+    if(/^(例如|比如|如|举例|例[:：])/.test(ss[i]) || /(例如|比如)/.test(ss[i])) return ss[i];
+  }
+  return '';
+}
+
+/* 主流程：返回 {cards:[{title,know,knowRaw,explain,extra,extraLabel}], stats} */
+function buildCards(text, want){
+  var sections = parseSections(text);
+  var cands = [], seenParas = [];
+
+  sections.forEach(function(sec, si){
+    sec.paras.forEach(function(par){
+      if(par.length < 12) return;
+      var dup = seenParas.some(function(p){ return similar(p, par) > 0.75; });
+      if(dup) return;
+      seenParas.push(par);
+
+      var ss = splitSentences(par);
+      var best = null, bestScore = -1e9, bestIdx = 0;
+      ss.forEach(function(s, i){
+        var sc = scoreSentence(s);
+        if(sc > bestScore){ bestScore = sc; best = s; bestIdx = i; }
+      });
+      if(!best) return;
+      cands.push({
+        sectionIndex: si,
+        heading: sec.heading,
+        para: par,
+        sentence: best,
+        score: bestScore,
+        sentences: ss,
+        idx: bestIdx
+      });
+    });
+  });
+
+  // 去重：句子层面相似度过高视为同一知识点
+  var kept = [];
+  cands.sort(function(a,b){ return b.score - a.score; });
+  cands.forEach(function(c){
+    var dup = kept.some(function(k){ return similar(k.sentence, c.sentence) > 0.55; });
+    if(!dup) kept.push(c);
+  });
+
+  // 覆盖度：同一小节最多 2 张，不足再放宽
+  function limitPerSection(list, cap){
+    var count = {}, out = [];
+    list.forEach(function(c){
+      var n = count[c.sectionIndex] || 0;
+      if(n < cap){ out.push(c); count[c.sectionIndex] = n + 1; }
+      else if(!limitPerSection.left) { /* 丢弃 */ }
+    });
+    return out;
+  }
+  var cap = 2, chosen = limitPerSection(kept, cap);
+  while(chosen.length < Math.min(want, kept.length) && cap < 99){
+    cap += 2;
+    chosen = limitPerSection(kept, cap);
+  }
+
+  chosen = chosen.slice(0, want);
+
+  // 按原文顺序输出，读起来更连贯
+  chosen.sort(function(a,b){
+    if(a.sectionIndex !== b.sectionIndex) return a.sectionIndex - b.sectionIndex;
+    return a.idx - b.idx;
+  });
+
+  var usedTitles = {};
+  var cards = chosen.map(function(c){
+    var others = c.sentences.filter(function(s){ return s !== c.sentence; });
+    var example = pickExample(c.para);
+    if(example === c.sentence) example = '';
+    var explain, extra, extraLabel;
+    if(others.length >= 2 && example){
+      explain = others.filter(function(s){ return s !== example; }).slice(0, 2).join('');
+      extra = example; extraLabel = '例子';
+    }else{
+      explain = others.slice(0, 2).join('');
+      extra = pickQuiz(c.sentence) + '（要点：' + cleanLead(c.sentence).replace(/[。！？!?；;]$/,'') + '）';
+      extraLabel = '自测';
+    }
+    var title = makeTitle(c.sentence, c.heading, usedTitles);
+    usedTitles[title] = 1;
+    return {
+      title: title,
+      know: cleanLead(c.sentence),
+      explain: explain || '原文此处只有这一句，未作展开。',
+      extra: extra,
+      extraLabel: extraLabel
+    };
+  });
+
+  return {
+    cards: cards,
+    stats: {
+      sections: sections.length,
+      paragraphs: seenParas.length,
+      candidates: cands.length,
+      independent: kept.length
+    }
+  };
+}
+
+function toMarkdown(sourceName, result){
+  var head = '来源：' + sourceName + '｜共 ' + result.cards.length + ' 张卡片\n';
+  var body = result.cards.map(function(c, i){
+    return '\n### 卡片 ' + (i+1) + '｜' + c.title + '\n\n'
+      + '- **核心知识**：' + c.know + '\n'
+      + '- **简明解释**：' + c.explain + '\n'
+      + '- **例子或自测**：' + c.extra;
+  }).join('\n');
+  return head + body + '\n';
+}
+// ==== core end ====
+
+// ---------- 界面 ----------
+var $ = function(id){ return document.getElementById(id); };
+var state = { md:'', source:'对话粘贴文本' };
+
+function render(result, sourceName){
+  var out = $('out');
+  out.innerHTML = '';
+  if(!result.cards.length){
+    out.innerHTML = '<div class="empty">没有提取到可用的要点：文本太短，或整段都是叙述性的过渡内容。可补充更具体的说明段落后重试。</div>';
+    $('stat').textContent = '';
+    return;
+  }
+  result.cards.forEach(function(c, i){
+    var d = document.createElement('div');
+    d.className = 'card';
+    d.innerHTML = '<h3><span>卡片 ' + (i+1) + '</span>' + escapeHtml(c.title) + '</h3>'
+      + '<dl>'
+      + '<dt>核心知识</dt><dd>' + escapeHtml(c.know) + '</dd>'
+      + '<dt>简明解释</dt><dd>' + escapeHtml(c.explain) + '</dd>'
+      + '<dt>' + c.extraLabel + '</dt><dd>' + escapeHtml(c.extra) + '</dd>'
+      + '</dl>';
+    out.appendChild(d);
+  });
+  var s = result.stats;
+  $('stat').textContent = '共 ' + result.cards.length + ' 张 · 候选 ' + s.candidates + ' 条 · 独立要点 ' + s.independent + ' 条';
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"]/g, function(c){
+    return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c];
+  });
+}
+
+function updateMeta(){
+  var t = $('input').value;
+  var chars = t.replace(/\s/g,'').length;
+  $('src').textContent = chars ? chars + ' 字' : '';
+  $('meta').textContent = chars
+    ? (chars < 200 ? '文本偏短：可提炼的独立要点可能不足 5 条，程序会按实际数量输出。' : '')
+    : '';
+  $('meta').className = 'meta' + (chars && chars < 200 ? ' warn' : '');
+}
+
+$('input').addEventListener('input', updateMeta);
+
+$('file').addEventListener('change', function(e){
+  var f = e.target.files && e.target.files[0];
+  if(!f) return;
+  if(!/\.(md|markdown|txt)$/i.test(f.name)){
+    alert('只支持 .md / .markdown / .txt 文件');
+    return;
+  }
+  var r = new FileReader();
+  r.onload = function(){
+    $('input').value = String(r.result || '');
+    state.source = f.name;
+    updateMeta();
+  };
+  r.readAsText(f, 'utf-8');
+});
+
+$('clear').addEventListener('click', function(){
+  $('input').value = '';
+  state.source = '对话粘贴文本';
+  $('out').innerHTML = '<div class="empty">左边粘贴文章后点「生成卡片」</div>';
+  $('stat').textContent = '';
+  $('copy').disabled = true;
+  $('save').disabled = true;
+  updateMeta();
+});
+
+$('run').addEventListener('click', function(){
+  var text = $('input').value.trim();
+  if(!text){ alert('请先粘贴文章，或选择一个 .md / .txt 文件'); return; }
+  var want = parseInt($('num').value, 10) || 6;
+  var result = buildCards(text, want);
+  render(result, state.source);
+  state.md = toMarkdown(state.source, result);
+  $('copy').disabled = !result.cards.length;
+  $('save').disabled = !result.cards.length;
+});
+
+$('copy').addEventListener('click', function(){
+  navigator.clipboard.writeText(state.md).then(function(){
+    $('copy').textContent = '已复制';
+    setTimeout(function(){ $('copy').textContent = '复制 Markdown'; }, 1200);
+  }, function(){
+    alert('复制失败：浏览器可能禁止了剪贴板访问，可用「下载 .md」代替。');
+  });
+});
+
+$('save').addEventListener('click', function(){
+  var blob = new Blob([state.md], { type:'text/markdown;charset=utf-8' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'knowledge-cards.md';
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+});
+</script>
+</body>
+</html>
