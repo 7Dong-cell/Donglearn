@@ -6,11 +6,15 @@
 <title>知识卡片生成器 · 本地离线版</title>
 <style>
   :root{
-    .card.overdue{border-color:#ef4444;background:fef2f2;}
-    .overdue-tag{color:#dc2626;font-weight:bold;margin-left:8px;}
     --bg:#f6f7f9; --panel:#fff; --ink:#1d2129; --sub:#6b7280;
     --line:#e5e7eb; --brand:#2563eb; --brand-soft:#eff4ff; --warn:#b45309;
   }
+  .card.overdue{border-color:#ef4444;background:#fef2f2;}
+  .overdue-tag{color:#dc2626;font-weight:bold;margin-left:8px;}
+
+  .collect-wrap{margin-top:20px;}
+  .collect-header{display:flex;gap:8px;align-items:center;margin-bottom:10px;}
+
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);
        font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
@@ -54,7 +58,6 @@
   <h1>知识卡片生成器</h1>
   <div class="sub">纯本地运行，不联网、不上传。基于规则从原文中抽取要点，只重组原文句子，不新增原文没有的信息。</div>
 </header>
-
 <main>
   <section class="panel">
     <div class="row" style="margin-bottom:10px">
@@ -65,41 +68,53 @@
     <textarea id="input" placeholder="在这里粘贴文章，或点上方按钮选择本地 .md / .txt 文件。&#10;&#10;建议：保留原文的小标题（# 开头），程序会把每个小节当成一个知识单元，卡片标题更准确。"></textarea>
     <div class="row" style="margin-top:12px">
       <button class="primary" id="run">生成卡片</button>
+      <button id="addToCollect" disabled>添加到收集区</button>
       <label class="count">卡片数
         <select id="num">
           <option>5</option><option selected>6</option><option>7</option><option>8</option>
         </select>
       </label>
-	<!-- 新增截止时间输入框 -->
-	<labal class="count">复习截至:
-	<input type="date" id="dueDate" />
-	</labal>
-	<!--====-->
+      <label class="count">复习截止:
+	      <input type="date" id="dueDate" />
+      </label>
       <button id="copy" disabled>复制 Markdown</button>
       <button id="save" disabled>下载 .md</button>
     </div>
     <div class="meta" id="meta"></div>
   </section>
-
   <section class="panel">
     <div class="row" style="justify-content:space-between;margin-bottom:8px">
       <strong style="font-size:14px">生成结果</strong>
       <span class="count" id="stat"></span>
     </div>
     <div id="out"><div class="empty">左边粘贴文章后点「生成卡片」</div></div>
+
+    <!-- =========新增收集区UI commit1========= -->
+    <div class="collect-wrap panel">
+      <div class="collect-header">
+        <strong>📦卡片收集区</strong>
+        <button id="collectSortBtn" disabled>按截止时间排序</button>
+        <button id="collectClear" disabled>清空收集区</button>
+        <button id="collectCopy" disabled>复制收集区</button>
+        <button id="collectSave" disabled>下载收集区md</button>
+        <span class="count" id="collectStat"></span>
+      </div>
+      <div id="collectOut">
+        <div class="empty">点击「添加到收集区」把卡片加入此处</div>
+      </div>
+    </div>
+    <!-- ====================================== -->
+
     <div class="foot">规则说明：按标题/段落切分 → 句子打分（定义、因果、步骤、条件、数据加权；提问与元信息减权）→ 相似句去重 → 按得分取前 N 条。数量服从原文，可提炼的要点不足时不会凑数。</div>
   </section>
 </main>
-
 <script>
 // ==== core begin ====
 var META_RE = /(本文|本篇|作者|下面|接下来|我们来看|如上所述|总而言之|这一节|这篇文章|本教程)/;
 var STOP = { '这个':1,'一个':1,'可以':1,'我们':1,'他们':1,'因为':1,'所以':1,'如果':1,'就是':1,'没有':1,'不是':1,'什么':1,'这样':1,'那些':1,'这些':1 };
-
 function normalizeText(t){
   return String(t||'').replace(/\r\n?/g,'\n').replace(/\u3000/g,' ').replace(/[ \t]+$/gm,'').trim();
 }
-
 /* 解析为 section 列表：{heading, level, paras[]}，按 Markdown 标题切分 */
 function parseSections(text){
   var lines = normalizeText(text).split('\n');
@@ -131,12 +146,10 @@ function parseSections(text){
   flushSection();
   return sections;
 }
-
 function splitSentences(p){
   var parts = p.split(/(?<=[。！？!?；;])/).map(function(s){ return s.trim(); }).filter(Boolean);
   return parts.length ? parts : [p];
 }
-
 function scoreSentence(s){
   var sc = 0;
   if(/(是指|指的是|定义为|称为|叫做|意味着|是一种|即为)/.test(s)) sc += 3;
@@ -151,7 +164,6 @@ function scoreSentence(s){
   if(/^(总之|综上|由此可见)/.test(s)) sc -= 1.2;
   return sc;
 }
-
 function bigrams(s){
   var t = s.replace(/[\s，。、；：""''（）()《》·—\-,.!?]/g,'');
   var set = {};
@@ -166,11 +178,9 @@ function similar(a,b){
   var uni = ka.length + kb.length - inter;
   return uni ? inter/uni : 0;
 }
-
 function cleanLead(s){
   return s.replace(/^(因此|所以|由此|从而|那么|也就是说)[，,]?/,'').trim();
 }
-
 function makeTitle(sentence, heading, used){
   var s = cleanLead(sentence.replace(/[。！？!?；;].*$/,'').trim());
   var m = s.match(/^(.{2,22}?)(是指|指的是|定义为|称为|是一种|即为)/);
@@ -184,7 +194,6 @@ function makeTitle(sentence, heading, used){
   if(heading && heading.length <= 24 && !used[heading]) return heading;
   return t || heading || '要点';
 }
-
 function pickQuiz(sentence){
   var s = sentence.replace(/[。！？!?；;]$/,'').trim();
   var m = s.match(/^(.{2,18}?)(是指|指的是|定义为|称为|是一种)/);
@@ -196,7 +205,6 @@ function pickQuiz(sentence){
   if(num) return '这条要点里出现的“' + num[0].trim() + '”对应的是什么？为什么是这个值？';
   return '合上卡片，用自己的话复述这条要点，并说明它成立的前提。';
 }
-
 function pickExample(paragraph){
   var ss = splitSentences(paragraph);
   for(var i=0;i<ss.length;i++){
@@ -204,19 +212,16 @@ function pickExample(paragraph){
   }
   return '';
 }
-
 /* 主流程：返回 {cards:[{title,know,knowRaw,explain,extra,extraLabel}], stats} */
 function buildCards(text, want){
   var sections = parseSections(text);
   var cands = [], seenParas = [];
-
   sections.forEach(function(sec, si){
     sec.paras.forEach(function(par){
       if(par.length < 12) return;
       var dup = seenParas.some(function(p){ return similar(p, par) > 0.75; });
       if(dup) return;
       seenParas.push(par);
-
       var ss = splitSentences(par);
       var best = null, bestScore = -1e9, bestIdx = 0;
       ss.forEach(function(s, i){
@@ -235,7 +240,6 @@ function buildCards(text, want){
       });
     });
   });
-
   // 去重：句子层面相似度过高视为同一知识点
   var kept = [];
   cands.sort(function(a,b){ return b.score - a.score; });
@@ -243,7 +247,6 @@ function buildCards(text, want){
     var dup = kept.some(function(k){ return similar(k.sentence, c.sentence) > 0.55; });
     if(!dup) kept.push(c);
   });
-
   // 覆盖度：同一小节最多 2 张，不足再放宽
   function limitPerSection(list, cap){
     var count = {}, out = [];
@@ -259,15 +262,12 @@ function buildCards(text, want){
     cap += 2;
     chosen = limitPerSection(kept, cap);
   }
-
   chosen = chosen.slice(0, want);
-
   // 按原文顺序输出，读起来更连贯
   chosen.sort(function(a,b){
     if(a.sectionIndex !== b.sectionIndex) return a.sectionIndex - b.sectionIndex;
     return a.idx - b.idx;
   });
-
   var usedTitles = {};
   var cards = chosen.map(function(c){
     var others = c.sentences.filter(function(s){ return s !== c.sentence; });
@@ -290,10 +290,9 @@ function buildCards(text, want){
       explain: explain || '原文此处只有这一句，未作展开。',
       extra: extra,
       extraLabel: extraLabel,
-      duedate:" "
+      dueDate:""
     };
   });
-
   return {
     cards: cards,
     stats: {
@@ -304,7 +303,6 @@ function buildCards(text, want){
     }
   };
 }
-
 function toMarkdown(sourceName, result){
   var head = '来源：' + sourceName + '｜共 ' + result.cards.length + ' 张卡片\n';
   var body = result.cards.map(function(c, i){
@@ -317,10 +315,15 @@ function toMarkdown(sourceName, result){
   return head + body + '\n';
 }
 // ==== core end ====
-
 // ---------- 界面 ----------
 var $ = function(id){ return document.getElementById(id); };
-var state = { md:'', source:'对话粘贴文本' };
+var state = {
+  md:'',
+  source:'对话粘贴文本',
+  currentCards:[],
+  collectCards:[],
+  collectSortReverse: false
+};
 
 function render(result, sourceName){
   var out = $('out');
@@ -332,15 +335,15 @@ function render(result, sourceName){
   }
   result.cards.forEach(function(c, i){
     var d = document.createElement('div');
-   const now = new Date();
-   now.setHours(0,0,0,0);
-   let isOverdue = false;
-   if(c.dueDate){
-   const due = new Date(c.dueDate);
-   due.setHours(0,0,0,0);
-   isOverdue = due < now;
-   }
-    d.className = 'card'+(isOverdue ? ' overdue' : ' ');
+    const now = new Date();
+    now.setHours(0,0,0,0);
+    let isOverdue = false;
+    if(c.dueDate){
+      const due = new Date(c.dueDate);
+      due.setHours(0,0,0,0);
+      isOverdue = due < now;
+    }
+    d.className = 'card'+(isOverdue ? ' overdue' : '');
     d.innerHTML = '<h3><span>卡片 ' + (i+1) + '</span>' + escapeHtml(c.title) +(isOverdue ? '<span class="overdue-tag">【已过期】</span>' : '')+ '</h3>'
       + '<dl>'
       + '<dt>复习截止</dt><dd id="due-' + i + '"></dd>'
@@ -349,11 +352,11 @@ function render(result, sourceName){
       + '<dt>' + c.extraLabel + '</dt><dd>' + escapeHtml(c.extra) + '</dd>'
       + '</dl>';
     out.appendChild(d);
-  var dueDate = documet.getElementById('due-'+i);
-  if(dueDom){
-  dueDom.textContent = c.dueDate || "未设置";
-  }
- });
+    var dueDom = document.getElementById('due-'+i);
+    if(dueDom){
+      dueDom.textContent = c.dueDate || "未设置";
+    }
+  });
   var s = result.stats;
   $('stat').textContent = '共 ' + result.cards.length + ' 张 · 候选 ' + s.candidates + ' 条 · 独立要点 ' + s.independent + ' 条';
 }
@@ -363,7 +366,6 @@ function escapeHtml(s){
     return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c];
   });
 }
-
 function updateMeta(){
   var t = $('input').value;
   var chars = t.replace(/\s/g,'').length;
@@ -373,9 +375,7 @@ function updateMeta(){
     : '';
   $('meta').className = 'meta' + (chars && chars < 200 ? ' warn' : '');
 }
-
 $('input').addEventListener('input', updateMeta);
-
 $('file').addEventListener('change', function(e){
   var f = e.target.files && e.target.files[0];
   if(!f) return;
@@ -391,18 +391,18 @@ $('file').addEventListener('change', function(e){
   };
   r.readAsText(f, 'utf-8');
 });
-
 $('clear').addEventListener('click', function(){
-  $('dueDate').value = ' ';
-$('input').value = '';
+  $('dueDate').value = '';
+  $('input').value = '';
   state.source = '对话粘贴文本';
+  state.currentCards = [];
   $('out').innerHTML = '<div class="empty">左边粘贴文章后点「生成卡片」</div>';
   $('stat').textContent = '';
   $('copy').disabled = true;
   $('save').disabled = true;
+  $('addToCollect').disabled = true;
   updateMeta();
 });
-
 $('run').addEventListener('click', function(){
   var text = $('input').value.trim();
   if(!text){ alert('请先粘贴文章，或选择一个 .md / .txt 文件'); return; }
@@ -410,12 +410,14 @@ $('run').addEventListener('click', function(){
   var globalDue = $('dueDate').value;
   var result = buildCards(text, want);
   result.cards.forEach(function(card){card.dueDate = globalDue;});
+
+  state.currentCards = result.cards;
   render(result, state.source);
   state.md = toMarkdown(state.source, result);
   $('copy').disabled = !result.cards.length;
   $('save').disabled = !result.cards.length;
+  $('addToCollect').disabled = !result.cards.length;
 });
-
 $('copy').addEventListener('click', function(){
   navigator.clipboard.writeText(state.md).then(function(){
     $('copy').textContent = '已复制';
@@ -424,7 +426,6 @@ $('copy').addEventListener('click', function(){
     alert('复制失败：浏览器可能禁止了剪贴板访问，可用「下载 .md」代替。');
   });
 });
-
 $('save').addEventListener('click', function(){
   var blob = new Blob([state.md], { type:'text/markdown;charset=utf-8' });
   var a = document.createElement('a');
@@ -432,6 +433,23 @@ $('save').addEventListener('click', function(){
   a.download = 'knowledge-cards.md';
   a.click();
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+});
+
+// commit1 占位事件，commit2实现逻辑
+$('addToCollect').addEventListener('click',function(){
+  //TODO 添加到收集区
+});
+$('collectClear').addEventListener('click',function(){
+  //TODO 清空收集区
+});
+$('collectCopy').addEventListener('click',function(){
+  //TODO 复制收集区
+});
+$('collectSave').addEventListener('click',function(){
+  //TODO 下载收集区
+});
+$('collectSortBtn').addEventListener('click',function(){
+  //TODO 收集区排序
 });
 </script>
 </body>
