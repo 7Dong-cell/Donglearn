@@ -287,7 +287,8 @@ function buildCards(text, want){
       know: cleanLead(c.sentence),
       explain: explain || '原文此处只有这一句，未作展开。',
       extra: extra,
-      extraLabel: extraLabel
+      extraLabel: extraLabel,
+      duedate:" "
     };
   });
 
@@ -306,6 +307,7 @@ function toMarkdown(sourceName, result){
   var head = '来源：' + sourceName + '｜共 ' + result.cards.length + ' 张卡片\n';
   var body = result.cards.map(function(c, i){
     return '\n### 卡片 ' + (i+1) + '｜' + c.title + '\n\n'
+      + '- **复习截止**：' + (c.dueDate || "未设置") + '\n'
       + '- **核心知识**：' + c.know + '\n'
       + '- **简明解释**：' + c.explain + '\n'
       + '- **例子或自测**：' + c.extra;
@@ -337,7 +339,11 @@ function render(result, sourceName){
       + '<dt>' + c.extraLabel + '</dt><dd>' + escapeHtml(c.extra) + '</dd>'
       + '</dl>';
     out.appendChild(d);
-  });
+  var dueDate = documet.getElementById('due-'+i);
+  if(dueDom){
+  dueDom.textContent = c.dueDate || "未设置";
+  }
+ });
   var s = result.stats;
   $('stat').textContent = '共 ' + result.cards.length + ' 张 · 候选 ' + s.candidates + ' 条 · 独立要点 ' + s.independent + ' 条';
 }
@@ -377,7 +383,8 @@ $('file').addEventListener('change', function(e){
 });
 
 $('clear').addEventListener('click', function(){
-  $('input').value = '';
+  $('dueDate').value = ' ';
+$('input').value = '';
   state.source = '对话粘贴文本';
   $('out').innerHTML = '<div class="empty">左边粘贴文章后点「生成卡片」</div>';
   $('stat').textContent = '';
@@ -390,7 +397,9 @@ $('run').addEventListener('click', function(){
   var text = $('input').value.trim();
   if(!text){ alert('请先粘贴文章，或选择一个 .md / .txt 文件'); return; }
   var want = parseInt($('num').value, 10) || 6;
+  var globalDue = $('dueDate').value;
   var result = buildCards(text, want);
+  result.cards.forEach(function(card){card.dueDate = globalDue;});
   render(result, state.source);
   state.md = toMarkdown(state.source, result);
   $('copy').disabled = !result.cards.length;
