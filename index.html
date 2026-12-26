@@ -68,6 +68,11 @@
           <option>5</option><option selected>6</option><option>7</option><option>8</option>
         </select>
       </label>
+	<!-- 新增截止时间输入框 -->
+	<labal class="count">复习截至:
+	<input type="date" id="dueDate" />
+	</labal>
+	<!--====-->
       <button id="copy" disabled>复制 Markdown</button>
       <button id="save" disabled>下载 .md</button>
     </div>
@@ -326,6 +331,7 @@ function render(result, sourceName){
     d.className = 'card';
     d.innerHTML = '<h3><span>卡片 ' + (i+1) + '</span>' + escapeHtml(c.title) + '</h3>'
       + '<dl>'
+      + '<dt>复习截止</dt><dd id="due-' + i + '"></dd>'
       + '<dt>核心知识</dt><dd>' + escapeHtml(c.know) + '</dd>'
       + '<dt>简明解释</dt><dd>' + escapeHtml(c.explain) + '</dd>'
       + '<dt>' + c.extraLabel + '</dt><dd>' + escapeHtml(c.extra) + '</dd>'
