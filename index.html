@@ -372,6 +372,21 @@ function renderCollect(cards){
   $('collectSave').disabled = false;
   $('collectSortBtn').disabled = false;
 }
+
+// ==========commit3新增排序工具函数==========
+function sortCollectCards(cards, reverse){
+  return cards.slice().sort(function(a,b){
+    var da = a.dueDate;
+    var db = b.dueDate;
+    if(!da && !db) return 0;
+    if(!da) return 1; //无时间放末尾
+    if(!db) return -1;
+    let cmp = 0;
+    if(da < db) cmp = -1;
+    else if(da > db) cmp = 1;
+    return reverse ? -cmp : cmp;
+  });
+}
 // ==== core end ====
 // ---------- 界面 ----------
 var $ = function(id){ return document.getElementById(id); };
@@ -455,6 +470,8 @@ $('clear').addEventListener('click', function(){
   state.source = '对话粘贴文本';
   state.currentCards = [];
   state.collectCards = [];
+  state.collectSortReverse = false;
+  $('collectSortBtn').textContent = "按截止时间排序";
   renderCollect(state.collectCards);
   $('out').innerHTML = '<div class="empty">左边粘贴文章后点「生成卡片」</div>';
   $('stat').textContent = '';
@@ -495,11 +512,15 @@ $('save').addEventListener('click', function(){
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
 });
 
-// =========commit2实现业务逻辑=========
+// =========commit3完整业务逻辑=========
 $('addToCollect').addEventListener('click',function(){
   //深拷贝当前卡片，防止引用污染
   var copyList = state.currentCards.map(function(item){
     return JSON.parse(JSON.stringify(item));
+  });
+  //简单去重：标题重复不加入收集区
+  copyList = copyList.filter(function(newCard){
+    return !state.collectCards.some(exist => exist.title === newCard.title);
   });
   state.collectCards = state.collectCards.concat(copyList);
   renderCollect(state.collectCards);
@@ -532,9 +553,17 @@ $('collectSave').addEventListener('click',function(){
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 });
 
-// 排序按钮占位，commit3实现
+// commit3：排序功能实现
 $('collectSortBtn').addEventListener('click',function(){
-  //TODO commit3实现排序
+  state.collectSortReverse = !state.collectSortReverse;
+  var sorted = sortCollectCards(state.collectCards, state.collectSortReverse);
+  renderCollect(sorted);
+  var btn = $('collectSortBtn');
+  if(state.collectSortReverse){
+    btn.textContent = "按截止时间倒序";
+  }else{
+    btn.textContent = "按截止时间排序";
+  }
 });
 </script>
 </body>
