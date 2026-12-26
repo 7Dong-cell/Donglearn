@@ -6,6 +6,8 @@
 <title>知识卡片生成器 · 本地离线版</title>
 <style>
   :root{
+    .card.overdue{border-color:#ef4444;background:fef2f2;}
+    .overdue-tag{color:#dc2626;font-weight:bold;margin-left:8px;}
     --bg:#f6f7f9; --panel:#fff; --ink:#1d2129; --sub:#6b7280;
     --line:#e5e7eb; --brand:#2563eb; --brand-soft:#eff4ff; --warn:#b45309;
   }
@@ -330,8 +332,16 @@ function render(result, sourceName){
   }
   result.cards.forEach(function(c, i){
     var d = document.createElement('div');
-    d.className = 'card';
-    d.innerHTML = '<h3><span>卡片 ' + (i+1) + '</span>' + escapeHtml(c.title) + '</h3>'
+   const now = new Date();
+   now.setHours(0,0,0,0);
+   let isOverdue = false;
+   if(c.dueDate){
+   const due = new Date(c.dueDate);
+   due.setHours(0,0,0,0);
+   isOverdue = due < now;
+   }
+    d.className = 'card'+(isOverdue ? ' overdue' : ' ');
+    d.innerHTML = '<h3><span>卡片 ' + (i+1) + '</span>' + escapeHtml(c.title) +(isOverdue ? '<span class="overdue-tag">【已过期】</span>' : '')+ '</h3>'
       + '<dl>'
       + '<dt>复习截止</dt><dd id="due-' + i + '"></dd>'
       + '<dt>核心知识</dt><dd>' + escapeHtml(c.know) + '</dd>'
