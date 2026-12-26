@@ -314,6 +314,64 @@ function toMarkdown(sourceName, result){
   }).join('\n');
   return head + body + '\n';
 }
+
+// ==========commit2新增工具函数==========
+// 将收集区卡片转为markdown文本
+function collectToMarkdown(cards){
+  let lines = "# 卡片收集区\n\n";
+  cards.forEach(function(c,i){
+    lines += '\n### 收集卡片 ' + (i+1) + '｜' + c.title + '\n\n'
+      + '- **复习截止**：' + (c.dueDate || "未设置") + '\n'
+      + '- **核心知识**：' + c.know + '\n'
+      + '- **简明解释**：' + c.explain + '\n'
+      + '- **例子或自测**：' + c.extra + '\n';
+  });
+  return lines;
+}
+
+//渲染收集区DOM（和render逻辑复用过期判断）
+function renderCollect(cards){
+  var out = $('collectOut');
+  out.innerHTML = '';
+  if(!cards.length){
+    out.innerHTML = '<div class="empty">点击「添加到收集区」把卡片加入此处</div>';
+    $('collectStat').textContent = '';
+    //按钮置灰
+    $('collectClear').disabled = true;
+    $('collectCopy').disabled = true;
+    $('collectSave').disabled = true;
+    $('collectSortBtn').disabled = true;
+    return;
+  }
+  const today = new Date();
+  today.setHours(0,0,0,0);
+  cards.forEach(function(c,i){
+    var d = document.createElement('div');
+    let isOverdue = false;
+    if(c.dueDate){
+      const due = new Date(c.dueDate);
+      due.setHours(0,0,0,0);
+      isOverdue = due < today;
+    }
+    d.className = 'card' + (isOverdue ? ' overdue' : '');
+    d.innerHTML = '<h3><span>收集'+(i+1)+'</span>' + escapeHtml(c.title)
+      + (isOverdue ? '<span class="overdue-tag">【已过期】</span>' : '')
+      + '</h3>'
+      + '<dl>'
+      + '<dt>复习截止</dt><dd>'+escapeHtml(c.dueDate||"未设置")+'</dd>'
+      + '<dt>核心知识</dt><dd>' + escapeHtml(c.know) + '</dd>'
+      + '<dt>简明解释</dt><dd>' + escapeHtml(c.explain) + '</dd>'
+      + '<dt>' + c.extraLabel + '</dt><dd>' + escapeHtml(c.extra) + '</dd>'
+      + '</dl>';
+    out.appendChild(d);
+  });
+  $('collectStat').textContent = `收集区共 ${cards.length} 张卡片`;
+  //启用按钮
+  $('collectClear').disabled = false;
+  $('collectCopy').disabled = false;
+  $('collectSave').disabled = false;
+  $('collectSortBtn').disabled = false;
+}
 // ==== core end ====
 // ---------- 界面 ----------
 var $ = function(id){ return document.getElementById(id); };
@@ -396,6 +454,8 @@ $('clear').addEventListener('click', function(){
   $('input').value = '';
   state.source = '对话粘贴文本';
   state.currentCards = [];
+  state.collectCards = [];
+  renderCollect(state.collectCards);
   $('out').innerHTML = '<div class="empty">左边粘贴文章后点「生成卡片」</div>';
   $('stat').textContent = '';
   $('copy').disabled = true;
@@ -435,21 +495,46 @@ $('save').addEventListener('click', function(){
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
 });
 
-// commit1 占位事件，commit2实现逻辑
+// =========commit2实现业务逻辑=========
 $('addToCollect').addEventListener('click',function(){
-  //TODO 添加到收集区
+  //深拷贝当前卡片，防止引用污染
+  var copyList = state.currentCards.map(function(item){
+    return JSON.parse(JSON.stringify(item));
+  });
+  state.collectCards = state.collectCards.concat(copyList);
+  renderCollect(state.collectCards);
 });
+
 $('collectClear').addEventListener('click',function(){
-  //TODO 清空收集区
+  state.collectCards = [];
+  state.collectSortReverse = false;
+  $('collectSortBtn').textContent = "按截止时间排序";
+  renderCollect(state.collectCards);
 });
+
 $('collectCopy').addEventListener('click',function(){
-  //TODO 复制收集区
+  var mdText = collectToMarkdown(state.collectCards);
+  navigator.clipboard.writeText(mdText).then(function(){
+    $('collectCopy').textContent = "已复制";
+    setTimeout(()=>{$('collectCopy').textContent="复制收集区";},1200);
+  },function(){
+    alert("复制失败，请使用下载收集区md");
+  });
 });
+
 $('collectSave').addEventListener('click',function(){
-  //TODO 下载收集区
+  var mdText = collectToMarkdown(state.collectCards);
+  var blob = new Blob([mdText], {type:'text/markdown;charset=utf-8'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = "collect-cards.md";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 });
+
+// 排序按钮占位，commit3实现
 $('collectSortBtn').addEventListener('click',function(){
-  //TODO 收集区排序
+  //TODO commit3实现排序
 });
 </script>
 </body>
